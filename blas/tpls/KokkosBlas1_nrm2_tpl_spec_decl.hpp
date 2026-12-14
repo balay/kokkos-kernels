@@ -269,6 +269,7 @@ namespace Impl {
         nrm2_print_specialization<RV, XV>();                                                                           \
         const std::int64_t N = static_cast<std::int64_t>(numElems);                                                    \
         Kokkos::View<typename RV::value_type, Kokkos::SYCL> device_result("device_result");                            \
+        onemkl_order_after_enqueued_work(space);                                                                       \
         TPL_NRM2(space.sycl_queue(), N, reinterpret_cast<const TPL_TYPE*>(X.data()), 1, device_result.data());         \
         Kokkos::deep_copy(R, device_result);                                                                           \
         if (!take_sqrt) R() = R() * R();                                                                               \

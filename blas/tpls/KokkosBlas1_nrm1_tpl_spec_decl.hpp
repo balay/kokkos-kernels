@@ -242,6 +242,8 @@ void onemklAsumWrapper(const ExecutionSpace& space, RViewType& R, const XViewTyp
   Kokkos::View<typename KokkosKernels::ArithTraits<XScalar>::mag_type, typename XViewType::memory_space> res(
       "sycl asum result");
 
+  onemkl_order_after_enqueued_work(space);
+
   // Decide to call row_major or column_major function
   if constexpr (std::is_same_v<Kokkos::LayoutRight, layout_t>) {
     if constexpr (KAT_X::is_complex) {

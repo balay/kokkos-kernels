@@ -203,6 +203,7 @@ namespace Impl {
         dot_print_specialization<RV, XV, XV>();                                                                        \
         const std::int64_t N = static_cast<std::int64_t>(numElems);                                                    \
         Kokkos::View<typename RV::value_type, Kokkos::SYCL> device_result("device_result");                            \
+        onemkl_order_after_enqueued_work(exec);                                                                        \
         TPL_DOT(exec.sycl_queue(), N, reinterpret_cast<const TPL_TYPE*>(X.data()), 1,                                  \
                 reinterpret_cast<const TPL_TYPE*>(Y.data()), 1, reinterpret_cast<TPL_TYPE*>(device_result.data()));    \
         Kokkos::deep_copy(R, device_result);                                                                           \
