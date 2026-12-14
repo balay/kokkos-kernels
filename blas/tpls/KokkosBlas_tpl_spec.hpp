@@ -222,6 +222,16 @@ inline rocblas_side side_mode_kk_to_rocblas(const char kkSide[]) {
 namespace KokkosBlas {
 namespace Impl {
 
+/// \brief Order a oneMKL BLAS call after the work already enqueued on exec.
+///
+/// On a CPU device a oneMKL BLAS kernel can start before the earlier work on
+/// the same queue is complete, even for an in-order queue. The kernel then
+/// reads inputs that the earlier work did not write yet. A GPU device keeps
+/// the queue order, so it stays asynchronous.
+inline void onemkl_order_after_enqueued_work(const Kokkos::SYCL& exec) {
+  if (exec.sycl_queue().get_device().is_cpu()) exec.fence();
+}
+
 /// \brief This function converts KK transpose mode to oneMKL transpose mode
 inline oneapi::mkl::transpose mode_kk_to_onemkl(char mode_kk) {
   switch (toupper(mode_kk)) {

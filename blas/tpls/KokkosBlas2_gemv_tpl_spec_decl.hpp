@@ -491,6 +491,7 @@ namespace Impl {
       const mag_type* a = reinterpret_cast<const mag_type*>(A.data());                                                  \
       const mag_type* x = reinterpret_cast<const mag_type*>(X.data());                                                  \
       mag_type* y       = reinterpret_cast<mag_type*>(Y.data());                                                        \
+      onemkl_order_after_enqueued_work(exec);                                                                           \
       if (row_major) {                                                                                                  \
         oneapi::mkl::blas::row_major::gemv(exec.sycl_queue(), trans, M, N, alpha, a, LDA, x, 1, beta, y, 1);            \
       } else {                                                                                                          \
