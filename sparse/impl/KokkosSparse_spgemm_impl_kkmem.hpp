@@ -44,8 +44,8 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
   const nnz_lno_t team_work_size;
 
   const int unit_memory;  // begins, nexts, and keys. No need for vals yet.
-  const int suggested_team_size;
-  const int thread_memory;
+  int suggested_team_size;
+  int thread_memory;
   nnz_lno_t thread_shmem_key_size;
   nnz_lno_t thread_shared_memory_hash_func;
   nnz_lno_t thread_shmem_hash_size;
@@ -167,6 +167,14 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
                 << " max_first_level_hash_size:" << max_first_level_hash_size << std::endl;
       std::cout << "\t\t  pow2_hash_size:" << pow2_hash_size << " pow2_hash_func:" << pow2_hash_func << std::endl;
     }
+  }
+
+  /// Set the team size and recompute the shared memory that each thread gets.
+  /// Use this when the team size that the device permits is smaller than the
+  /// suggested size.
+  void set_team_size(int team_size_) {
+    suggested_team_size = team_size_;
+    thread_memory       = (shared_memory_size / 8 / team_size_) * 8;
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -1411,9 +1419,13 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
             " KokkosSPGEMM_numeric_hash SPGEMM_KK_MEMORY_SPREADTEAM: "
             "Insufficient shmem available for key for hash map accumulator ");
       }
+      const int team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy4_t>(
+          suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+      if (team_size != suggested_team_size) sc.set_team_size(team_size);
+
       Kokkos::parallel_for(
           "KOKKOSPARSE::SPGEMM::SPGEMM_KK_MEMORY_SPREADTEAM",
-          gpu_team_policy4_t(a_row_cnt / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size), sc);
+          gpu_team_policy4_t(a_row_cnt / team_row_chunk_size + 1, team_size, suggested_vector_size), sc);
       MyExecSpace().fence();
 
     } else if (algorithm_to_run == SPGEMM_KK_MEMORY_BIGSPREADTEAM) {
@@ -1427,9 +1439,13 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
             " KokkosSPGEMM_numeric_hash SPGEMM_KK_MEMORY_BIGSPREADTEAM: "
             "Insufficient shmem available for key for hash map accumulator ");
       }
+      const int team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy6_t>(
+          suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+      if (team_size != suggested_team_size) sc.set_team_size(team_size);
+
       Kokkos::parallel_for(
           "KOKKOSPARSE::SPGEMM::SPGEMM_KK_MEMORY_BIGSPREADTEAM",
-          gpu_team_policy6_t(a_row_cnt / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size), sc);
+          gpu_team_policy6_t(a_row_cnt / team_row_chunk_size + 1, team_size, suggested_vector_size), sc);
     } else {
       if (team_shmem_key_size <= 0) {
         std::cout << "KokkosSPGEMM_numeric_hash SPGEMM_KK_MEMORY: Insufficient shmem "
@@ -1440,9 +1456,13 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
             " KokkosSPGEMM_numeric_hash SPGEMM_KK_MEMORY: Insufficient shmem "
             "available for key for hash map accumulator ");
       }
-      Kokkos::parallel_for(
-          "KOKKOSPARSE::SPGEMM::SPGEMM_KK_MEMORY",
-          gpu_team_policy_t(a_row_cnt / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size), sc);
+      const int team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy_t>(
+          suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+      if (team_size != suggested_team_size) sc.set_team_size(team_size);
+
+      Kokkos::parallel_for("KOKKOSPARSE::SPGEMM::SPGEMM_KK_MEMORY",
+                           gpu_team_policy_t(a_row_cnt / team_row_chunk_size + 1, team_size, suggested_vector_size),
+                           sc);
     }
     MyExecSpace().fence();
   } else {
@@ -1558,9 +1578,12 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
   timer1.reset();
 
   if (KokkosKernels::Impl::is_gpu_exec_space_v<my_exec_space>) {
-    Kokkos::parallel_for(
-        "KOKKOSPARSE::SPGEMM::SPGEMM_KK_MEMORY2",
-        gpu_team_policy_t(a_row_cnt / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size), sc);
+    const int team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy_t>(
+        suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+    if (team_size != suggested_team_size) sc.set_team_size(team_size);
+
+    Kokkos::parallel_for("KOKKOSPARSE::SPGEMM::SPGEMM_KK_MEMORY2",
+                         gpu_team_policy_t(a_row_cnt / team_row_chunk_size + 1, team_size, suggested_vector_size), sc);
     MyExecSpace().fence();
   } else {
     if (use_dynamic_schedule) {

@@ -38,8 +38,8 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
   const KokkosKernels::Impl::ExecSpaceType my_exec_space;
 
   const int unit_memory;  // begins, nexts, and keys. No need for vals yet.
-  const int suggested_team_size;
-  const int thread_memory;
+  int suggested_team_size;
+  int thread_memory;
   nnz_lno_t shmem_key_size;
   nnz_lno_t shared_memory_hash_func;
   nnz_lno_t shmem_hash_size;
@@ -94,6 +94,20 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
         shared_memory_hash_func(),
         shmem_hash_size(1),
         team_row_chunk_size(team_row_chunk_size_) {
+    compute_shmem_sizes(KOKKOSKERNELS_VERBOSE_);
+  }
+
+  /// Set the team size and recompute the shared memory that each thread gets.
+  /// Use this when the team size that the device permits is smaller than the
+  /// suggested size.
+  void set_team_size(int team_size_, bool KOKKOSKERNELS_VERBOSE_) {
+    suggested_team_size = team_size_;
+    thread_memory       = (shared_memory_size / 8 / team_size_) * 8;
+    shmem_hash_size     = 1;
+    compute_shmem_sizes(KOKKOSKERNELS_VERBOSE_);
+  }
+
+  void compute_shmem_sizes(bool KOKKOSKERNELS_VERBOSE_) {
     // how many keys I can hold?
     // thread memory - 3 needed entry for size.
     shmem_key_size = ((thread_memory - sizeof(nnz_lno_t) * 3) / unit_memory);
@@ -537,8 +551,8 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
   const KokkosKernels::Impl::ExecSpaceType my_exec_space;
 
   const int unit_memory;  // begins, nexts, and keys. No need for vals yet.
-  const int suggested_team_size;
-  const int thread_memory;
+  int suggested_team_size;
+  int thread_memory;
   nnz_lno_t shmem_key_size;
   nnz_lno_t shared_memory_hash_func;
   nnz_lno_t shmem_hash_size;
@@ -594,6 +608,20 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
         shared_memory_hash_func(),
         shmem_hash_size(1),
         team_row_chunk_size(team_row_chunk_size_) {
+    compute_shmem_sizes(KOKKOSKERNELS_VERBOSE_);
+  }
+
+  /// Set the team size and recompute the shared memory that each thread gets.
+  /// Use this when the team size that the device permits is smaller than the
+  /// suggested size.
+  void set_team_size(int team_size_, bool KOKKOSKERNELS_VERBOSE_) {
+    suggested_team_size = team_size_;
+    thread_memory       = (shared_memory_size / 8 / team_size_) * 8;
+    shmem_hash_size     = 1;
+    compute_shmem_sizes(KOKKOSKERNELS_VERBOSE_);
+  }
+
+  void compute_shmem_sizes(bool KOKKOSKERNELS_VERBOSE_) {
     // how many keys I can hold?
     // thread memory - 3 needed entry for size.
     shmem_key_size = ((thread_memory - sizeof(nnz_lno_t) * 3) / unit_memory);
@@ -1441,9 +1469,12 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
   timer1.reset();
 
   if (exec_gpu) {
+    const int gpu_team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy_t>(
+        suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+    if (gpu_team_size != suggested_team_size) sc.set_team_size(gpu_team_size, KOKKOSKERNELS_VERBOSE);
+
     Kokkos::parallel_for("StructureC_NC::GPU_EXEC",
-                         gpu_team_policy_t(m / suggested_team_size + 1, suggested_team_size, suggested_vector_size),
-                         sc);
+                         gpu_team_policy_t(m / gpu_team_size + 1, gpu_team_size, suggested_vector_size), sc);
   } else {
     if (current_spgemm_algorithm == SPGEMM_KK_DENSE) {
       if (use_dynamic_schedule) {
@@ -1717,9 +1748,12 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
   timer1.reset();
 
   if (exec_gpu) {
+    const int gpu_team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy_t>(
+        suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+    if (gpu_team_size != suggested_team_size) sc.set_team_size(gpu_team_size, KOKKOSKERNELS_VERBOSE);
+
     Kokkos::parallel_for("KokkosSparse::StructureC::GPU_EXEC",
-                         gpu_team_policy_t(m / suggested_team_size + 1, suggested_team_size, suggested_vector_size),
-                         sc);
+                         gpu_team_policy_t(m / gpu_team_size + 1, gpu_team_size, suggested_vector_size), sc);
   } else {
     if (current_spgemm_algorithm == SPGEMM_KK_DENSE) {
       if (use_dynamic_schedule) {
@@ -1964,6 +1998,9 @@ size_t KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
   PredictMaxRowNNZ<a_r_view_t, a_n_view_t, b_oldrow_view_t, b_r_view_t> pcnnnz(
       m, row_mapA_, entriesA_, row_pointers_begin_B, row_pointers_end_B, team_row_chunk_size, flops_per_row);
 
+  suggested_team_size = KokkosKernels::Impl::kk_clamp_team_size<team_policy_t>(
+      suggested_team_size, suggested_vector_size, pcnnnz, Kokkos::ParallelReduceTag());
+
   typename b_oldrow_view_t::non_const_value_type rough_size = 0;
   Kokkos::parallel_reduce("KokkosSparse::PredictMaxRowNNZ::STATIC",
                           team_policy_t(m / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size),
@@ -2066,6 +2103,9 @@ size_t KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
 
   PredictMaxRowNNZ_p pcnnnz(m, row_mapA_, entriesA_, row_pointers_begin_B, row_pointers_end_B, team_row_chunk_size);
 
+  suggested_team_size = KokkosKernels::Impl::kk_clamp_team_size<team_policy_t>(
+      suggested_team_size, suggested_vector_size, pcnnnz, Kokkos::ParallelReduceTag());
+
   size_type rough_size = 0;
   Kokkos::parallel_reduce("KokkosSparse::PredictMaxRowNNZ_P::STATIC",
                           team_policy_t(m / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size),
@@ -2094,6 +2134,9 @@ KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_view_t_,
 
   PredictMaxRowNNZIntersection pcnnnz(m, this->b_col_cnt, row_mapA_, entriesA_, row_pointers_begin_B,
                                       row_pointers_end_B, team_row_chunk_size, min_result_row_for_each_row);
+
+  suggested_team_size = KokkosKernels::Impl::kk_clamp_team_size<team_policy_t>(
+      suggested_team_size, suggested_vector_size, pcnnnz, Kokkos::ParallelReduceTag());
 
   nnz_lno_t rough_size = 0;
   Kokkos::parallel_reduce("KokkosSparse::PredictMaxRowNNZIntersection::STATIC",

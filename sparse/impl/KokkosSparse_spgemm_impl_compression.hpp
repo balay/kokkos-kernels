@@ -38,8 +38,8 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
   nnz_lno_t max_row_size;
 
   const int unit_memory;  // begins, nexts, and keys. No need for vals yet.
-  const int suggested_team_size;
-  const int thread_memory;
+  int suggested_team_size;
+  int thread_memory;
 
   nnz_lno_t shmem_key_size;
   nnz_lno_t shared_memory_hash_func;
@@ -78,6 +78,20 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
         shared_memory_hash_func(),
         shmem_hash_size(1),
         my_exec_space(my_exec_space_) {
+    compute_shmem_sizes(vector_size_, KOKKOSKERNELS_VERBOSE_);
+  }
+
+  /// Set the team size and recompute the shared memory that each thread gets.
+  /// Use this when the team size that the device permits is smaller than the
+  /// suggested size.
+  void set_team_size(int team_size_, int vector_size_, bool KOKKOSKERNELS_VERBOSE_) {
+    suggested_team_size = team_size_;
+    thread_memory       = (shared_memory_size / 8 / team_size_) * 8;
+    shmem_hash_size     = 1;
+    compute_shmem_sizes(vector_size_, KOKKOSKERNELS_VERBOSE_);
+  }
+
+  void compute_shmem_sizes(int vector_size_, bool KOKKOSKERNELS_VERBOSE_) {
     shmem_key_size = ((thread_memory - sizeof(nnz_lno_t) * (4 + vector_size_ * 2)) / unit_memory);
     if (KOKKOSKERNELS_VERBOSE_) {
       std::cout << "\t\tCOMPRESS -- thread_memory:" << thread_memory << " unit_memory:" << unit_memory
@@ -738,8 +752,13 @@ bool KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
     MyExecSpace().fence();
     sszm_compressMatrix.memory_space = m_space;
 #endif
+    const int gpu_team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy_t>(
+        suggested_team_size, suggested_vector_size, sszm_compressMatrix, Kokkos::ParallelForTag());
+    if (gpu_team_size != suggested_team_size)
+      sszm_compressMatrix.set_team_size(gpu_team_size, suggested_vector_size, KOKKOSKERNELS_VERBOSE);
+
     Kokkos::parallel_for("KokkosSparse::SingleStepZipMatrix::GPUEXEC",
-                         gpu_team_policy_t(n / suggested_team_size + 1, suggested_team_size, suggested_vector_size),
+                         gpu_team_policy_t(n / gpu_team_size + 1, gpu_team_size, suggested_vector_size),
                          sszm_compressMatrix);
   } else {
     if (!compress_in_single_step) {

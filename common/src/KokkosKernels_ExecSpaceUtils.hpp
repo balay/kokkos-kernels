@@ -4,6 +4,8 @@
 #ifndef KOKKOSKERNELS_EXECSPACEUTILS_HPP
 #define KOKKOSKERNELS_EXECSPACEUTILS_HPP
 
+#include <algorithm>
+
 #include "Kokkos_Core.hpp"
 #include "KokkosKernels_Error.hpp"
 
@@ -294,6 +296,20 @@ inline int kk_get_suggested_team_size(const int vector_size, const ExecSpaceType
   } else {
     return 1;
   }
+}
+
+/// \brief Reduce a team size to the maximum that a kernel permits.
+///
+/// kk_get_suggested_team_size() returns a value that is tuned for a GPU
+/// device and does not ask the device for a limit. The limit of a kernel is
+/// lower on some devices, for example on a SYCL CPU device, and a launch with
+/// a larger team size fails. Use this function to clamp the suggested size.
+/// A functor that divides shared memory by the team size must also get the
+/// clamped value through its set_team_size() method.
+template <typename Policy, typename Functor, typename Tag>
+inline int kk_clamp_team_size(const int suggested_team_size, const int vector_size, const Functor &functor,
+                              const Tag &tag) {
+  return std::min(suggested_team_size, Policy(1, 1, vector_size).team_size_max(functor, tag));
 }
 
 // Taken from kokkos perf_test:
