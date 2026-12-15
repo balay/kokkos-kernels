@@ -166,8 +166,8 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
   const nnz_lno_t team_work_size;
 
   const int unit_memory;  // begins, nexts, and keys. No need for vals yet.
-  const int suggested_team_size;
-  const int thread_memory;
+  int suggested_team_size;
+  int thread_memory;
   nnz_lno_t shmem_key_size;
   nnz_lno_t shared_memory_hash_func;
   nnz_lno_t shmem_hash_size;
@@ -211,6 +211,20 @@ struct KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_v
         shmem_key_size(),
         shared_memory_hash_func(),
         shmem_hash_size(1) {
+    compute_shmem_sizes(KOKKOSKERNELS_VERBOSE_);
+  }
+
+  /// Set the team size and recompute the shared memory that each thread gets.
+  /// Use this when the team size that the device permits is smaller than the
+  /// suggested size.
+  void set_team_size(int team_size_, bool KOKKOSKERNELS_VERBOSE_) {
+    suggested_team_size = team_size_;
+    thread_memory       = (shared_memory_size / 8 / team_size_) * 8;
+    shmem_hash_size     = 1;
+    compute_shmem_sizes(KOKKOSKERNELS_VERBOSE_);
+  }
+
+  void compute_shmem_sizes(bool KOKKOSKERNELS_VERBOSE_) {
     constexpr size_t scalarAlignPad =
         (alignof(scalar_t) > alignof(nnz_lno_t)) ? (alignof(scalar_t) - alignof(nnz_lno_t)) : 0;
     shmem_key_size = ((thread_memory - sizeof(nnz_lno_t) * 2 - scalarAlignPad) / unit_memory);
@@ -445,9 +459,12 @@ void KokkosSPGEMM<HandleType, a_row_view_t_, a_lno_nnz_view_t_, a_scalar_nnz_vie
     timer1.reset();
     // this is basically kkmem without memory pools.
     // only executed for to check the effect of memory pools.
-    Kokkos::parallel_for(
-        "KokkosSparse::NumericCMEM::KKSPEED::GPU",
-        gpu_team_policy_t(a_row_cnt / team_row_chunk_size + 1, suggested_team_size, suggested_vector_size), sc);
+    const int team_size = KokkosKernels::Impl::kk_clamp_team_size<gpu_team_policy_t>(
+        suggested_team_size, suggested_vector_size, sc, Kokkos::ParallelForTag());
+    if (team_size != suggested_team_size) sc.set_team_size(team_size, KOKKOSKERNELS_VERBOSE);
+
+    Kokkos::parallel_for("KokkosSparse::NumericCMEM::KKSPEED::GPU",
+                         gpu_team_policy_t(a_row_cnt / team_row_chunk_size + 1, team_size, suggested_vector_size), sc);
     MyExecSpace().fence();
 
     if (KOKKOSKERNELS_VERBOSE) {
