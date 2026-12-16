@@ -866,7 +866,7 @@ struct SPMV_MV_LayoutLeft_Functor {
       strip_mine<1>(dev, iRow, kk);
     }
 #else
-#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
     if ((n > 8) && (n % 8 == 1)) {
       strip_mine<9>(iRow, kk);
       kk += 9;
@@ -901,7 +901,7 @@ struct SPMV_MV_LayoutLeft_Functor {
         case 9: strip_mine<9>(iRow, kk); break;
 
         case 8: strip_mine<8>(iRow, kk); break;
-#endif  // if/else: __CUDA_ARCH__ or __HIP_DEVICE_COMPILE__
+#endif  // if/else: __CUDA_ARCH__, __HIP_DEVICE_COMPILE__, or __SYCL_DEVICE_ONLY__
         case 7: strip_mine<7>(iRow, kk); break;
 
         case 6: strip_mine<6>(iRow, kk); break;
@@ -942,7 +942,7 @@ struct SPMV_MV_LayoutLeft_Functor {
         strip_mine<1>(dev, iRow, kk);
       }
 #else
-#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
       if ((n > 8) && (n % 8 == 1)) {
         strip_mine<9>(dev, iRow, kk);
         kk += 9;
@@ -977,7 +977,7 @@ struct SPMV_MV_LayoutLeft_Functor {
           case 9: strip_mine<9>(dev, iRow, kk); break;
 
           case 8: strip_mine<8>(dev, iRow, kk); break;
-#endif  // if/else: __CUDA_ARCH__ or __HIP_DEVICE_COMPILE__
+#endif  // if/else: __CUDA_ARCH__, __HIP_DEVICE_COMPILE__, or __SYCL_DEVICE_ONLY__
           case 7: strip_mine<7>(dev, iRow, kk); break;
 
           case 6: strip_mine<6>(dev, iRow, kk); break;

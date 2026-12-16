@@ -53,6 +53,12 @@ inline int RowsPerThread<Kokkos::HIP>(const int /*NNZPerRow*/) {
   return 1;
 }
 #endif
+#ifdef KOKKOS_ENABLE_SYCL
+template <>
+inline int RowsPerThread<Kokkos::SYCL>(const int /*NNZPerRow*/) {
+  return 1;
+}
+#endif
 
 // A simple struct for storing a kernel launch configuration.
 // This is currently used by CrsMatrix to allow the user to have some control
