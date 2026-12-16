@@ -499,6 +499,7 @@ inline void spmv_onemkl(const execution_space& exec, Handle* handle, oneapi::mkl
     subhandle         = new OneMKL_SpMV_Data(exec);
     handle->tpl_rank1 = subhandle;
     oneapi::mkl::sparse::init_matrix_handle(&subhandle->mat);
+    if (exec.sycl_queue().get_device().is_cpu()) exec.fence();
     // Even for out-of-order SYCL queue, the inputs here do not depend on
     // kernels being sequenced
 #if (INTEL_MKL_VERSION < 20250300)
@@ -520,9 +521,10 @@ inline void spmv_onemkl(const execution_space& exec, Handle* handle, oneapi::mkl
   }
 
   // Uncommon case: an out-of-order SYCL queue does not promise that previously
-  // enqueued kernels finish before starting this one. So fence exec to get the
-  // expected semantics.
-  if (!exec.sycl_queue().is_in_order()) exec.fence();
+  // enqueued kernels finish before starting this one. On SYCL CPU oneMKL calls
+  // can also start before prior work on an in-order queue finishes. So fence
+  // exec to get the expected semantics.
+  if (!exec.sycl_queue().is_in_order() || exec.sycl_queue().get_device().is_cpu()) exec.fence();
   oneapi::mkl::sparse::gemv(exec.sycl_queue(), mkl_mode, alpha, subhandle->mat,
                             reinterpret_cast<const onemkl_scalar_type*>(x.data()), beta,
                             reinterpret_cast<onemkl_scalar_type*>(y.data()));

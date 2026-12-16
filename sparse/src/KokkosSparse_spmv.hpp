@@ -259,7 +259,7 @@ void spmv(const ExecutionSpace& space, Handle* handle, const char mode[], const 
       }
 #ifdef KOKKOS_ENABLE_SYCL
       if constexpr (std::is_same_v<ExecutionSpace, Kokkos::SYCL>) {
-        useNative = useNative || (mode[0] != NoTranspose[0]);
+        useNative = useNative || (mode[0] == Conjugate[0] || mode[0] == 'c');
       }
 #endif
 #endif
