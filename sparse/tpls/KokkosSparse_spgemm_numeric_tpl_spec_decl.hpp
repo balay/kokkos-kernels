@@ -474,9 +474,10 @@ void spgemm_numeric_onemkl(KernelHandle *handle, typename KernelHandle::nnz_lno_
   }
   auto &exec        = h->exec;
   sycl::queue queue = exec.sycl_queue();
-  // An out-of-order queue does not guarantee that previously enqueued kernels
-  // producing the inputs have finished
-  if (!queue.is_in_order()) exec.fence();
+  // Wait for any execution space that may have populated A and B (since
+  // spgemm_numeric takes no execution space instance), and for prior work on
+  // a SYCL CPU in-order queue before starting oneMKL calls.
+  Kokkos::fence("KokkosSparse::spgemm_numeric[TPL_ONEMKL]: fence before inputs");
 
   // A and B have the same structure as in symbolic (checked by
   // spgemm_numeric), but their values and C's entries/values can live in
@@ -506,8 +507,9 @@ void spgemm_numeric_onemkl(KernelHandle *handle, typename KernelHandle::nnz_lno_
   if (handle->get_result_sorted()) {
     ev = oneapi::mkl::sparse::sort_matrix(queue, h->C, {ev});
   }
-  // For an out-of-order queue, make sure C is ready when this returns
-  if (!queue.is_in_order()) ev.wait();
+  // Wait for C to be ready on return because the caller has no access to
+  // h->exec (e.g., when using another SYCL queue or reading on host)
+  ev.wait();
   handle->set_call_numeric();
   handle->set_computed_entries();
 }

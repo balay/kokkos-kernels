@@ -566,15 +566,17 @@ void spgemm_symbolic_onemkl(KernelHandle *handle, typename KernelHandle::nnz_lno
   if (m == 0 || n == 0 || k == 0 || colidxA.extent(0) == size_t(0) || colidxB.extent(0) == size_t(0)) {
     handle->destroy_onemkl_spgemm_handle();
     Kokkos::deep_copy(exec, rowptrC, size_type(0));
+    exec.fence();
     handle->set_call_symbolic();
     handle->set_computed_rowptrs();
     handle->set_c_nnz(0);
     return;
   }
   sycl::queue queue = exec.sycl_queue();
-  // An out-of-order queue does not guarantee that previously enqueued kernels
-  // producing the inputs have finished
-  if (!queue.is_in_order()) exec.fence();
+  // Wait for any execution space that may have populated A and B (since
+  // spgemm_symbolic takes no execution space instance), and for prior work on
+  // a SYCL CPU in-order queue before starting oneMKL calls.
+  Kokkos::fence("KokkosSparse::spgemm_symbolic[TPL_ONEMKL]: fence before inputs");
 
   handle->create_onemkl_spgemm_handle(exec);
   auto h     = handle->get_onemkl_spgemm_handle();
@@ -610,6 +612,7 @@ void spgemm_symbolic_onemkl(KernelHandle *handle, typename KernelHandle::nnz_lno
   oneapi::mkl::sparse::matmat(queue, h->A, h->B, h->C, matmat_request::get_nnz, h->descr, &h->sizes(3), nullptr, {ev})
       .wait();
   Kokkos::deep_copy(exec, rowptrC, h->rowptrC);
+  exec.fence();
 
   handle->set_call_symbolic();
   handle->set_computed_rowptrs();
